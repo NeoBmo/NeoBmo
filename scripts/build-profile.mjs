@@ -15,12 +15,12 @@ function readToken() {
 
 const painting = JSON.parse(await readFile("assets/painting.json", "utf8"));
 await writeFile("assets/banner-wide.svg", buildBanner({
-  painting, width: 900, height: 300, cell: { width: 4, height: 7.5, glyph: 6.8 },
-  ball: { x: 690, y: 150, radius: 84 }, looseGlyph: 12, noise: 700,
+  painting, width: 900, height: 300, cell: { width: 4.6, height: 8.6, glyph: 7.9 }, looseGlyph: 14, dissolve: [385, 500],
+  logo: { x: 195, y: 150, size: 120, reach: { x: 138, y: 88 } }, clouds: 11, noise: 600,
 }));
 await writeFile("assets/banner-narrow.svg", buildBanner({
-  painting, width: 440, height: 194, cell: { width: 3.9, height: 7.3, glyph: 6.7 },
-  ball: { x: 370, y: 97, radius: 41 }, looseGlyph: 9, noise: 450,
+  painting, width: 440, height: 230, cell: { width: 4.6, height: 8.6, glyph: 7.9 }, looseGlyph: 12, dissolve: [150, 215],
+  logo: { x: 88, y: 115, size: 68, reach: { x: 74, y: 62 } }, clouds: 6, noise: 350,
 }));
 
 const stats = await fetchStats({ login: LOGIN, token: readToken() });
