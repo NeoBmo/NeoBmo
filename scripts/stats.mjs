@@ -11,6 +11,7 @@ const PADDING = 30;
 const QUERY = `query($login:String!,$after:String){
   viewer{login}
   user(login:$login){
+    hidden:repositories(ownerAffiliations:OWNER,privacy:PRIVATE){totalCount}
     repositories(first:100,after:$after,ownerAffiliations:OWNER){
       totalCount pageInfo{hasNextPage endCursor}
       nodes{languages(first:30){nodes{name}}}}
@@ -25,8 +26,10 @@ async function fetchPage({ login, token, after }) {
   if (!response.ok) throw new Error(`GitHub respondió ${response.status}`);
   const { data, errors } = await response.json();
   if (errors) throw new Error(errors[0].message);
-  // Con otro token GitHub omite los privados sin avisar y la tarjeta mostraría cifras de menos.
+  // Si el token no ve los privados, GitHub los omite sin avisar y la tarjeta mostraría cifras de menos.
   if (data.viewer.login !== login) throw new Error(`El token es de ${data.viewer.login}, no de ${login}: no vería los repos privados`);
+  // Sólo detecta que no ve ninguno: un token limitado a algunos repos privados pasaría.
+  if (data.user.hidden.totalCount === 0) throw new Error("El token no ve ningún repo privado: créalo con acceso a «All repositories»");
   return data.user;
 }
 

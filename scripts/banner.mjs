@@ -217,8 +217,8 @@ export function buildBanner({ painting, width, height, cell, looseGlyph, dissolv
   const body = [
     glyphRuns(paintingItems(painting, { width, height, cell, looseGlyph, dissolve, logo, random })),
     clouds({ logo, looseGlyph, count, random }),
-    `<text class="logo" fill="${SIGNAL}" x="${logo.x}" y="${logo.y}">${LOGO}</text>`,
     glyphRuns(noiseItems({ width, height, count: noise, looseGlyph, random })),
+    `<text class="logo" fill="${SIGNAL}" x="${logo.x}" y="${logo.y}">${LOGO}</text>`,
   ].join("\n");
   return document({ width, height, description: DESCRIPTION, styles: styles({ glyph: cell.glyph, looseGlyph, logo }), body });
 }
