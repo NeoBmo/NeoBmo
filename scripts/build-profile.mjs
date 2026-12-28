@@ -16,11 +16,11 @@ function readToken() {
 const painting = JSON.parse(await readFile("assets/painting.json", "utf8"));
 await writeFile("assets/banner-wide.svg", buildBanner({
   painting, width: 900, height: 300, cell: { width: 4, height: 7.5, glyph: 6.8 },
-  ball: { x: 712, y: 150, radius: 88 }, orbiting: 900, noise: 1500,
+  ball: { x: 690, y: 150, radius: 84 }, looseGlyph: 12, noise: 700,
 }));
 await writeFile("assets/banner-narrow.svg", buildBanner({
   painting, width: 440, height: 194, cell: { width: 3.9, height: 7.3, glyph: 6.7 },
-  ball: { x: 382, y: 97, radius: 43 }, orbiting: 420, noise: 700,
+  ball: { x: 370, y: 97, radius: 41 }, looseGlyph: 9, noise: 450,
 }));
 
 const stats = await fetchStats({ login: LOGIN, token: readToken() });

@@ -9,8 +9,12 @@ const DENSITY = [[0.2, "."], [0.3, ":"], [0.6, "+"], [0.78, "*"], [0.9, "#"], [I
 const STROKES = ["-", "\\", "|", "/"];
 const BUCKETS = 12;
 const TWINKLES = 5;
-/** Cada anillo gira a su ritmo: segundos por vuelta; el signo es el sentido. */
-const ORBITS = [140, -190, 260];
+/** Anillos: distancia en radios de la esfera, brillo y segundos por vuelta (el signo es el sentido). */
+const ORBITS = [
+  { distance: 1.13, shade: 255, seconds: 140 },
+  { distance: 1.34, shade: 190, seconds: -190 },
+  { distance: 1.56, shade: 125, seconds: 260 },
+];
 
 /** Colores de la pintura que algunos caracteres conservan en órbita. */
 const SKY = ["#fd6", "#cb5", "#6ad", "#48b", "#9cd"];
@@ -40,6 +44,16 @@ const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const round = (n) => +n.toFixed(1);
 const hex = (rgb) => "#" + rgb.map((v) => Math.round(clamp(v / 255) * 15).toString(16)).join("");
 const luminance = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+/** Acepta un punto sólo si no pisa a los anteriores: cada carácter suelto se lee por separado. */
+function spacer(gap) {
+  const taken = [];
+  return ({ px, py }) => {
+    if (taken.some(([x, y]) => Math.hypot(px - x, py - y) < gap)) return false;
+    taken.push([px, py]);
+    return true;
+  };
+}
+
 const pick = (random, list) => list[Math.floor(random() * list.length)];
 
 /** Color de la pintura en un punto, con coordenadas de 0 a 1 e interpolación. */
@@ -91,11 +105,12 @@ function deepen(color) {
  * La pintura, y los caracteres que se le sueltan. Cuanto más cerca del borde, más
  * se desprenden: viajan hacia la esfera y se aclaran por el camino.
  */
-function paintingItems(painting, { height, cell, ball, random }) {
+function paintingItems(painting, { height, cell, ball, looseGlyph, random }) {
   const colorAt = readPainting(painting);
   const imageWidth = height * (painting.width / painting.height) * 1.06;
   const light = (x, y) => luminance(colorAt(x / imageWidth, y / height));
   const items = [];
+  const strays = [];
 
   for (let py = cell.height / 2; py < height; py += cell.height) {
     for (let px = cell.width / 2; px < imageWidth; px += cell.width) {
@@ -112,12 +127,12 @@ function paintingItems(painting, { height, cell, ball, random }) {
         if (glyph) items.push({ className: arrive + twinkle, fill: hex(color), glyph, px, py });
       }
       // La pintura suelta caracteres aunque la celda siga en su sitio.
-      if (bright > 0.1 && random() < 0.75 * smooth(0.62, 0.95, px / imageWidth)) {
-        const travel = random() ** 1.5;
+      if (bright > 0.1 && random() < 0.5 * smooth(0.66, 0.95, px / imageWidth)) {
+        const travel = random();
         const angle = Math.atan2(py - ball.y, px - ball.x) + (random() - 0.5) * 1.1 * travel;
-        const landing = ball.radius * (1.1 + random() * 0.5);
-        items.push({
-          className: arrive, glyph: pick(random, NOISE),
+        const landing = ball.radius * 1.75;
+        strays.push({
+          className: `${arrive} loose`, glyph: pick(random, NOISE),
           fill: hex(mix(color.map((v) => v * 1.3 + 25), [255, 255, 255], travel * 0.5)),
           px: px + (ball.x + Math.cos(angle) * landing - px) * travel,
           py: py + (ball.y + Math.sin(angle) * landing - py) * travel,
@@ -125,22 +140,24 @@ function paintingItems(painting, { height, cell, ball, random }) {
       }
     }
   }
-  // La esfera aparta la pintura: nada entra en ella.
-  return items.filter(({ px, py }) => Math.hypot(px - ball.x, py - ball.y) > ball.radius * 1.05);
+  // La esfera y sus anillos apartan la pintura; los caracteres sueltos guardan distancia.
+  const outside = ({ px, py }) => Math.hypot(px - ball.x, py - ball.y) > ball.radius * 1.7;
+  const beyond = ({ px }) => px > imageWidth * 0.8;
+  return [...items.filter(outside), ...strays.filter(outside).filter(beyond).filter(spacer(looseGlyph * 1.15))];
 }
 
-/** Caracteres en órbita: pegados a la esfera forman su borde; hacia fuera se dispersan. */
-function orbitItems({ ball, count, random }) {
-  return Array.from({ length: count }, () => {
-    const spread = random() ** 2.4;
-    const distance = ball.radius * (1 + spread * 0.62);
-    const angle = random() * Math.PI * 2;
-    const ring = Math.min(ORBITS.length - 1, Math.floor((spread / 0.6) * ORBITS.length));
-    const shade = 255 * (1 - spread * 0.55) * (0.6 + 0.4 * random());
-    return {
-      className: `o${ring}`, fill: random() < 0.3 ? pick(random, SKY) : hex([shade, shade, shade]), glyph: pick(random, NOISE),
-      px: ball.x + Math.cos(angle) * distance, py: ball.y + Math.sin(angle) * distance,
-    };
+/** Caracteres en órbita: el primer anillo dibuja la esfera; los de fuera se espacian y se apagan. */
+function orbitItems({ ball, looseGlyph, random }) {
+  return ORBITS.flatMap(({ distance, shade }, ring) => {
+    const count = Math.floor((2 * Math.PI * distance * ball.radius) / (looseGlyph * (1.15 + ring * 0.55)));
+    return Array.from({ length: count }, (_, i) => {
+      const angle = ((i + (random() - 0.5) * 0.4 * ring) / count) * Math.PI * 2;
+      const radius = ball.radius * (distance + (random() - 0.5) * 0.05 * ring);
+      return {
+        className: `o${ring} loose`, fill: random() < 0.3 ? pick(random, SKY) : hex([shade, shade, shade]), glyph: pick(random, NOISE),
+        px: ball.x + Math.cos(angle) * radius, py: ball.y + Math.sin(angle) * radius,
+      };
+    });
   });
 }
 
@@ -169,10 +186,10 @@ function logoItems({ ball, cell }) {
 }
 
 /** Ruido inicial: caracteres sueltos por toda la portada que ceden su sitio a la escena. */
-function noiseItems({ width, height, count, random }) {
+function noiseItems({ width, height, count, looseGlyph, random }) {
   return Array.from({ length: count }, () => ({
-    className: `n${Math.floor(random() * BUCKETS)}`, fill: SIGNAL, glyph: pick(random, NOISE), px: random() * width, py: random() * height,
-  }));
+    className: `n${Math.floor(random() * BUCKETS)} loose`, fill: SIGNAL, glyph: pick(random, NOISE), px: random() * width, py: random() * height,
+  })).filter(spacer(looseGlyph * 1.15));
 }
 
 /** Un grupo por animación y, dentro, un texto por color: se animan decenas de nodos, no miles. */
@@ -191,16 +208,17 @@ function glyphRuns(items) {
   return [...batches].map(([className, runs]) => `<g class="${className}">${[...runs].map(text).join("\n")}</g>`).join("\n");
 }
 
-function styles({ glyph, logoGlyph, ball }) {
+function styles({ glyph, looseGlyph, logoGlyph, ball }) {
   const each = (count, rule) => Array.from({ length: count }, (_, i) => rule(i)).join("");
   const delay = (i) => (0.7 + i * 0.17).toFixed(2);
   return `text{font-size:${glyph}px;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.loose text{font-size:${looseGlyph}px}
 .logo text{font-size:${logoGlyph}px;font-weight:800}
 .logo{animation:arrive .9s 2.4s both}
 [class^=p]{animation:arrive .7s both}
 [class^=n]{opacity:0;animation:noise 2.4s both}
 [class^=o]{transform-origin:${round(ball.x)}px ${round(ball.y)}px}
-${ORBITS.map((seconds, i) => `.o${i}{animation:arrive 1.2s ${(1.6 + i * 0.35).toFixed(2)}s both,orbit ${Math.abs(seconds)}s linear infinite${seconds < 0 ? " reverse" : ""}}`).join("")}
+${ORBITS.map(({ seconds }, i) => `.o${i}{animation:arrive 1.2s ${(1.6 + i * 0.35).toFixed(2)}s both,orbit ${Math.abs(seconds)}s linear infinite${seconds < 0 ? " reverse" : ""}}`).join("")}
 ${each(BUCKETS, (i) => `.p${i}{animation-delay:${delay(i)}s}.n${i}{animation-delay:${(i * 0.06).toFixed(2)}s}`)}
 [class*=" t"]{animation:arrive .7s both,twinkle 5s ease-in-out infinite}
 ${each(BUCKETS, (i) => each(TWINKLES, (j) => `.p${i}.t${j}{animation-delay:${delay(i)}s,${4 + j}s}`))}
@@ -211,16 +229,16 @@ ${each(BUCKETS, (i) => each(TWINKLES, (j) => `.p${i}.t${j}{animation-delay:${del
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}`;
 }
 
-/** `ball` va en píxeles de la portada; la pintura ocupa toda la altura, a la izquierda. */
-export function buildBanner({ painting, width, height, cell, ball, orbiting, noise }) {
+/** `ball` y `looseGlyph` van en píxeles de la portada; la pintura ocupa toda la altura, a la izquierda. */
+export function buildBanner({ painting, width, height, cell, ball, looseGlyph, noise }) {
   const random = seeded(1889);
   // Unas 34 filas por logo a cualquier tamaño: con menos, el círculo se rompe.
   const logoCell = { width: ball.radius * 0.02, height: ball.radius * 0.03 };
   const items = [
-    ...paintingItems(painting, { height, cell, ball, random }),
-    ...orbitItems({ ball, count: orbiting, random }),
+    ...paintingItems(painting, { height, cell, ball, looseGlyph, random }),
+    ...orbitItems({ ball, looseGlyph, random }),
     ...logoItems({ ball, cell: logoCell }),
-    ...noiseItems({ width, height, count: noise, random }),
+    ...noiseItems({ width, height, count: noise, looseGlyph, random }),
   ];
-  return document({ width, height, description: DESCRIPTION, styles: styles({ glyph: cell.glyph, logoGlyph: round(logoCell.height * 1.25), ball }), body: glyphRuns(items) });
+  return document({ width, height, description: DESCRIPTION, styles: styles({ glyph: cell.glyph, looseGlyph, logoGlyph: round(logoCell.height * 1.25), ball }), body: glyphRuns(items) });
 }
