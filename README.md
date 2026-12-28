@@ -1,24 +1,19 @@
 <a href="https://neobmo.github.io">
   <picture>
-    <source media="(max-width: 600px), (min-width: 768px) and (max-width: 1011px)" srcset="assets/profile-narrow.svg" />
-    <img src="assets/profile-wide.svg" width="100%" alt="Caracteres sueltos convergen en La noche estrellada dibujada en ASCII. Luis Rodríguez, NeoBmo: frontend developer en Barranquilla." />
+    <source media="(max-width: 600px), (min-width: 768px) and (max-width: 1011px)" srcset="assets/banner-narrow.svg" />
+    <img src="assets/banner-wide.svg" width="100%" alt="La noche estrellada dibujada con caracteres; entre sus estrellas, los trazos forman el logo de NeoBmo: \|°" />
   </picture>
 </a>
 
-Frontend developer autodidacta. Me fascina el diseño UX/UI y llevarlo a código.
+## whoami
 
-**[neobmo.github.io](https://neobmo.github.io)**
+Soy Luis Rodríguez, **NeoBmo**: web developer en Barranquilla. Convierto ideas y procesos manuales en herramientas web simples, que la gente entiende y usa.
 
-<div>
-  <picture>
-    <source media="(max-width: 600px), (min-width: 768px) and (max-width: 1011px)" srcset="assets/stack-narrow.svg" />
-    <img src="assets/stack-wide.svg" width="100%" alt="Mi stack: HTML, CSS, JavaScript, TypeScript, React, Next.js, Astro, Tailwind, Figma, Supabase, Vercel, Shopify, Git, Claude y OpenCode." />
-  </picture>
-</div>
+Programo desde 2020. Hoy la IA impulsa mi trabajo, no lo reemplaza: yo fijo qué significa terminado, compruebo y decido. [Aquí cuento cómo](https://github.com/NeoBmo/withIA).
 
 <div>
   <picture>
     <source media="(max-width: 600px), (min-width: 768px) and (max-width: 1011px)" srcset="assets/stats-narrow.svg" />
-    <img src="assets/stats-wide.svg" width="100%" alt="Lenguajes por repositorio y totales de mi actividad pública en GitHub." />
+    <img src="assets/stats-wide.svg" width="100%" alt="Lenguajes por repositorio y totales de mi actividad en GitHub, con repositorios públicos y privados." />
   </picture>
 </div>
