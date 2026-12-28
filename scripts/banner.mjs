@@ -10,8 +10,8 @@ const STROKES = ["-", "\\", "|", "/"];
 const BUCKETS = 12;
 const TWINKLES = 5;
 const LOGO = "\\|°";
-/** Colores de la pintura que conservan las nubes de caracteres. */
-const SKY = ["#fd6", "#ec8", "#6ad", "#59c", "#9cd", "#eee"];
+/** Las nubes van en blancos y grises, como el logo: el color es de la pintura. */
+const GREYS = ["#fff", "#eee", "#ccc", "#aaa", "#888"];
 
 /** Generador con semilla: la misma entrada produce el mismo SVG y el diff queda limpio. */
 function seeded(seed) {
@@ -112,9 +112,12 @@ function paintingItems(painting, { width, height, cell, looseGlyph, dissolve, lo
         const twinkle = bright > 0.5 && random() < 0.5 ? ` t${Math.floor(random() * TWINKLES)}` : "";
         if (glyph) items.push({ className: arrive + twinkle, fill: hex(color), glyph, px, py });
       } else if (bright > 0.14 && random() < 0.35) {
-        const travel = random() ** 1.7 * (start - end) * 0.7;
+        const drift = random() ** 1.7;
+        const travel = drift * (start - end) * 0.7;
+        const vivid = color.map((v) => v * 1.3 + 30);
+        const grey = luminance(vivid) * 255 + 40;
         strays.push({
-          className: `${arrive} loose`, glyph: pick(random, NOISE), fill: hex(color.map((v) => v * 1.3 + 30)),
+          className: `${arrive} loose`, glyph: pick(random, NOISE), fill: hex(mix(vivid, [grey, grey, grey], smooth(0, 0.6, drift))),
           px: px - travel, py: py + Math.sin(px / 38) * travel * 0.35,
         });
       }
@@ -146,7 +149,7 @@ function clouds({ logo, looseGlyph, count, random }) {
     const start = ((i + random() * 0.6) / count) * 100;
     const length = 4 + Math.floor(random() * 5);
     const turn = Math.PI * (logo.reach.x + logo.reach.y) * near;
-    const fill = pick(random, SKY);
+    const fill = pick(random, GREYS);
     const glyphs = Array.from({ length }, (_, k) => {
       // La pincelada se afina hacia la cola.
       const size = looseGlyph * (1.15 - (k / length) * 0.45);
