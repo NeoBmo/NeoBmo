@@ -13,11 +13,15 @@ function readToken() {
   return execFileSync("gh", ["auth", "token"], { encoding: "utf8" }).trim();
 }
 
-const painting = async (name) => JSON.parse(await readFile(`assets/painting-${name}.json`, "utf8"));
-
-// La posición y el tamaño del logo son fracciones de la portada.
-await writeFile("assets/banner-wide.svg", buildBanner({ painting: await painting("wide"), logo: { x: 0.3, y: 0.5, height: 0.64 }, glyph: 7.6, noise: 1600 }));
-await writeFile("assets/banner-narrow.svg", buildBanner({ painting: await painting("narrow"), logo: { x: 0.45, y: 0.5, height: 0.68 }, glyph: 8.1, noise: 700 }));
+const painting = JSON.parse(await readFile("assets/painting.json", "utf8"));
+await writeFile("assets/banner-wide.svg", buildBanner({
+  painting, width: 900, height: 300, cell: { width: 4, height: 7.5, glyph: 6.8 },
+  ball: { x: 712, y: 150, radius: 88 }, orbiting: 900, noise: 1500,
+}));
+await writeFile("assets/banner-narrow.svg", buildBanner({
+  painting, width: 440, height: 194, cell: { width: 3.9, height: 7.3, glyph: 6.7 },
+  ball: { x: 382, y: 97, radius: 43 }, orbiting: 420, noise: 700,
+}));
 
 const stats = await fetchStats({ login: LOGIN, token: readToken() });
 await writeFile("assets/stats-wide.svg", buildStats(stats, { width: 900, x: 30, totals: "right" }));

@@ -1,7 +1,7 @@
 <a href="https://neobmo.github.io">
   <picture>
     <source media="(max-width: 600px), (min-width: 768px) and (max-width: 1011px)" srcset="assets/banner-narrow.svg" />
-    <img src="assets/banner-wide.svg" width="100%" alt="La noche estrellada dibujada con caracteres; entre sus estrellas, los trazos forman el logo de NeoBmo: \|°" />
+    <img src="assets/banner-wide.svg" width="100%" alt="La noche estrellada de Van Gogh dibujada con caracteres. A la derecha se deshace, y los caracteres sueltos giran alrededor del logo de NeoBmo." />
   </picture>
 </a>
 
