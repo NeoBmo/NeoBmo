@@ -1,17 +1,32 @@
-// Portada: el logo \|° a la izquierda y La noche estrellada a la derecha. La pintura
-// se deshace en caracteres que fluyen alrededor del logo como sus nubes: sin órbitas.
+// Portada: el logo \|° escrito con sus propios caracteres y, a su lado, La noche estrellada.
+// Como en neobmo.github.io, todo nace del ruido y cada pocos segundos una ola lo cruza:
+// el logo suelta chispas, la pintura se deshace en caracteres y los dos se rehacen.
 import { document, escape, SIGNAL } from "./svg.mjs";
 
-const DESCRIPTION = "El logo de NeoBmo, una barra inclinada, una vertical y un símbolo de grado, rodeado de caracteres que se desprenden de La noche estrellada de Van Gogh.";
+const DESCRIPTION = "El logo de NeoBmo, una barra inclinada, una vertical y un símbolo de grado, escrito con caracteres junto a La noche estrellada de Van Gogh, también hecha de caracteres.";
+const CAPTION = { title: "La noche estrellada", rest: " · Vincent van Gogh, 1889" };
 
 const NOISE = "!#$%&*+-/:;<=>?@[]^_{|}~01";
-const DENSITY = [[0.2, "."], [0.3, ":"], [0.6, "+"], [0.78, "*"], [0.9, "#"], [Infinity, "@"]];
+const DENSITY = [[0.12, "."], [0.2, ":"], [0.46, "+"], [0.56, "*"], [0.65, "#"], [Infinity, "@"]];
 const STROKES = ["-", "\\", "|", "/"];
-const BUCKETS = 12;
+/** Por debajo de esta luz no se escribe nada: el negro también dibuja. */
+const DARK = 0.055;
+
+/** Ancho de un carácter de JetBrains Mono y altura de su centro, como parte de su cuerpo. */
+const ADVANCE = 0.6;
+const MIDDLE = 0.36;
+
+/** Turnos en los que llegan los caracteres al empezar. */
+const TURNS = 14;
 const TWINKLES = 5;
-const LOGO = "\\|°";
-/** Las nubes van en blancos y grises, como el logo: el color es de la pintura. */
-const GREYS = ["#fff", "#eee", "#ccc", "#aaa", "#888"];
+/** Segundos entre dos olas, cuándo sale la primera, lo que tarda en cruzar y sus franjas. */
+const WAVE = { every: 14, first: 6, travel: 2.6, bands: 22 };
+/** Capas de ruido, de la lejana a la cercana: opacidad y cuánto vagan. */
+const LAYERS = [
+  { alpha: [0.22, 0.34], drift: [10, -6], seconds: 17 },
+  { alpha: [0.34, 0.5], drift: [-16, 8], seconds: 13 },
+  { alpha: [0.55, 0.8], drift: [22, 10], seconds: 19 },
+];
 
 /** Generador con semilla: la misma entrada produce el mismo SVG y el diff queda limpio. */
 function seeded(seed) {
@@ -23,21 +38,11 @@ const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const round = (n) => +n.toFixed(1);
+const range = (count, item) => Array.from({ length: count }, (_, i) => item(i));
+const pick = (random, list) => list[Math.floor(random() * list.length)];
 const hex = (rgb) => "#" + rgb.map((v) => Math.round(clamp(v / 255) * 15).toString(16)).join("");
 const luminance = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-/** Acepta un punto sólo si no pisa a los anteriores: cada carácter suelto se lee por separado. */
-function spacer(gap) {
-  const taken = [];
-  return ({ px, py }) => {
-    if (taken.some(([x, y]) => Math.hypot(px - x, py - y) < gap)) return false;
-    taken.push([px, py]);
-    return true;
-  };
-}
-
-const pick = (random, list) => list[Math.floor(random() * list.length)];
 
 /** Color de la pintura en un punto, con coordenadas de 0 a 1 e interpolación. */
 function readPainting({ width, height, rgb }) {
@@ -55,8 +60,8 @@ function readPainting({ width, height, rgb }) {
 /** Dirección de la pincelada: perpendicular al cambio de luz, promediado con sus vecinos. */
 function strokeAt(light, px, py, step) {
   let a = 0, b = 0, c = 0;
-  for (let j = -1; j <= 1; j++) {
-    for (let i = -1; i <= 1; i++) {
+  for (let j = -2; j <= 2; j++) {
+    for (let i = -2; i <= 2; i++) {
       const [x, y] = [px + i * step, py + j * step];
       const gx = light(x + step, y) - light(x - step, y);
       const gy = light(x, y + step) - light(x, y - step);
@@ -69,156 +74,230 @@ function strokeAt(light, px, py, step) {
 }
 
 function glyphFor(light, { angle, coherence }) {
-  if (light < 0.045) return null;
-  if (light >= 0.1 && light < 0.7 && coherence > 0.25) {
+  if (light < DARK) return null;
+  if (light >= 0.13 && light < 0.53 && coherence > 0.2) {
     const folded = ((angle % Math.PI) + Math.PI) % Math.PI;
     return STROKES[Math.round(folded / (Math.PI / 4)) % 4];
   }
   return DENSITY.find(([limit]) => light < limit)[1];
 }
 
-/** Más contraste: las sombras se hunden en el negro y la luz se mantiene. */
-function deepen(color) {
-  const light = luminance(color) * 255;
-  const gain = 0.85 + 0.35 * smooth(40, 165, light);
-  return color.map((v) => (light + (v - light) * 1.25) * gain + 5);
+/** El cielo se hunde y la luz sube: un carácter cubre poco de su celda y todo se apagaría. */
+function vivid(color) {
+  const light = luminance(color);
+  const grey = light * 255;
+  const gain = 1.02 + 0.5 * smooth(0.28, 0.6, light);
+  return color.map((v) => (grey + (v - grey) * 1.12) * gain + 12);
 }
 
 /**
- * La pintura, pegada al borde derecho. En `dissolve` (px) se deshace: las celdas
- * desaparecen y sueltan unos pocos caracteres que derivan hacia el logo.
+ * La pintura entera dentro de su marco. Por los lados indicados en `dissolve` (px) se
+ * deshace: el borde ondula y suelta caracteres que pierden el color al alejarse.
  */
-function paintingItems(painting, { width, height, cell, looseGlyph, dissolve, logo, random }) {
+function paintingItems(painting, { frame, cell, loose, dissolve, logo, caption, waveAt, random }) {
   const colorAt = readPainting(painting);
-  const imageWidth = height * (painting.width / painting.height) * 1.06;
-  const left = width - imageWidth;
-  const light = (x, y) => luminance(colorAt((x - left) / imageWidth, y / height));
-  const [end, start] = dissolve;
+  const light = (x, y) => luminance(colorAt((x - frame.x) / frame.width, (y - frame.y) / frame.height));
   const items = [];
   const strays = [];
 
-  for (let py = cell.height / 2; py < height; py += cell.height) {
-    for (let px = width - cell.width / 2; px > left; px -= cell.width) {
-      const color = deepen(colorAt((px - left) / imageWidth, py / height));
+  for (let py = frame.y + cell.height / 2; py < frame.y + frame.height; py += cell.height) {
+    for (let px = frame.x + cell.width / 2; px < frame.x + frame.width; px += cell.width) {
+      const color = colorAt((px - frame.x) / frame.width, (py - frame.y) / frame.height);
       const bright = luminance(color);
-      // El borde ondula y la luz aguanta más: nada se corta en línea recta.
-      const wave = Math.sin(py / 26) * 14 + Math.sin(py / 11) * 5;
-      const loose = 1 - smooth(end, start, px + wave + (random() - 0.5) * 30 + bright * 25);
-      const order = clamp((1 - bright) * 0.5 + ((width - px) / imageWidth) * 0.3 + random() * 0.2);
-      const arrive = `p${Math.min(BUCKETS - 1, Math.floor(order * BUCKETS))}`;
+      const ripple = Math.sin(py / 26) * 7 + Math.sin(py / 11) * 3 + (random() - 0.5) * 16;
+      const rippleTop = Math.sin(px / 30) * 5 + (random() - 0.5) * 12;
+      const kept = Math.min(
+        dissolve.left ? smooth(0, dissolve.left, px - frame.x + ripple) : 1,
+        dissolve.top ? smooth(0, dissolve.top, py - frame.y + rippleTop) : 1,
+      );
+      const turn = Math.min(TURNS - 1, Math.floor(clamp((1 - bright) * 0.45 + random() * 0.55) * TURNS));
+      const band = waveAt(px, py, random);
 
-      if (random() >= loose) {
+      if (random() < kept) {
         const glyph = glyphFor(bright, strokeAt(light, px, py, cell.width));
+        if (!glyph || caption.covers(px, py)) continue;
         const twinkle = bright > 0.5 && random() < 0.5 ? ` t${Math.floor(random() * TWINKLES)}` : "";
-        if (glyph) items.push({ className: arrive + twinkle, fill: hex(color), glyph, px, py });
-      } else if (bright > 0.14 && random() < 0.35) {
-        const drift = random() ** 1.7;
-        const travel = drift * (start - end) * 0.7;
-        const vivid = color.map((v) => v * 1.3 + 30);
-        const grey = luminance(vivid) * 255 + 40;
+        items.push({ band, className: `p p${turn}${twinkle}`, fill: hex(vivid(color)), glyph, px, py });
+      } else if (random() < 0.3) {
+        const away = random() ** 1.8;
+        const grey = 90 + 130 * random();
         strays.push({
-          className: `${arrive} loose`, glyph: pick(random, NOISE), fill: hex(mix(vivid, [grey, grey, grey], smooth(0, 0.6, drift))),
-          px: px - travel, py: py + Math.sin(px / 38) * travel * 0.35,
+          band, className: `p p${turn} o`, glyph: pick(random, NOISE), fill: hex(vivid(color).map((v) => v + (grey - v) * smooth(0, 0.35, away))),
+          px: dissolve.left ? px - away * dissolve.left * 1.6 : px, py: dissolve.top ? py - away * dissolve.top * 1.3 : py,
         });
       }
     }
   }
-  // Alrededor del logo sólo hay nubes: lo que suelta la pintura se queda en su lado.
-  const beside = ({ px }) => px > logo.x + logo.reach.x;
-  return [...items, ...strays.filter(beside).filter(spacer(looseGlyph * 1.5))];
+  return [...items, ...strays.filter((stray) => !nearLogo(logo, loose, stray)).filter(spacer(loose * 1.1))];
 }
 
-/**
- * Nubes: pinceladas cortas de caracteres. Cada una recorre su propia curva cerrada e
- * irregular alrededor del logo, así que nunca se dibuja una órbita.
- */
-function clouds({ logo, looseGlyph, count, random }) {
-  return Array.from({ length: count }, (_, i) => {
-    const [near, tilt, phase] = [1.05 + random() * 0.5, (random() - 0.5) * 0.28, random() * Math.PI * 2];
-    const [cx, cy] = [logo.x + (random() - 0.5) * logo.reach.x * 0.35, logo.y + (random() - 0.5) * logo.reach.y * 0.2];
-    const points = Array.from({ length: 12 }, (_, k) => {
-      const angle = (k / 12) * Math.PI * 2;
-      const wobble = near * (1 + 0.13 * Math.sin(2 * angle + phase) + 0.08 * Math.sin(3 * angle + phase * 2));
-      const [x, y] = [Math.cos(angle) * logo.reach.x * wobble, Math.sin(angle) * logo.reach.y * wobble];
-      const [dx, dy] = [cx - logo.x + x * Math.cos(tilt) - y * Math.sin(tilt), cy - logo.y + x * Math.sin(tilt) + y * Math.cos(tilt)];
-      // Ninguna nube pisa el logo: si la curva se acerca demasiado, se abre.
-      const push = Math.max(1, 1 / Math.hypot(dx / logo.reach.x, dy / logo.reach.y));
-      return [logo.x + dx * push, logo.y + dy * push];
-    });
-    const seconds = Math.round(90 + random() * 80);
-    const start = ((i + random() * 0.6) / count) * 100;
-    const length = 4 + Math.floor(random() * 5);
-    const turn = Math.PI * (logo.reach.x + logo.reach.y) * near;
-    const fill = pick(random, GREYS);
-    const glyphs = Array.from({ length }, (_, k) => {
-      // La pincelada se afina hacia la cola.
-      const size = looseGlyph * (1.15 - (k / length) * 0.45);
-      const at = (start + (k * looseGlyph * (0.95 + random() * 0.35) * 100) / turn) % 100;
-      return `<text style="offset-distance:${round(at)}%;animation-delay:-${round((at / 100) * seconds)}s;font-size:${round(size)}px" opacity="${round(1 - (k / length) * 0.6)}">${escape(pick(random, NOISE))}</text>`;
-    });
-    return `<g class="cloud" fill="${fill}" style="--path:path('${closedCurve(points)}');--s:${seconds}s;--w:${round(1.4 + random() * 1.6)}s">${glyphs.join("")}</g>`;
+/** El logo respira: ningún carácter suelto entra en su cuadro. */
+const nearLogo = (logo, loose, { px, py }) =>
+  Math.abs(px - logo.x) < (logo.height * LOGO.ratio) / 2 + loose * 1.6 && Math.abs(py - logo.y) < logo.height / 2 + loose * 1.6;
+
+/** Acepta un punto sólo si no pisa a los anteriores: cada carácter suelto se lee por separado. */
+function spacer(gap) {
+  const taken = [];
+  return ({ px, py }) => {
+    if (taken.some(([x, y]) => Math.hypot(px - x, py - y) < gap)) return false;
+    taken.push([px, py]);
+    return true;
+  };
+}
+
+/** El logo, por partes de su altura: lo que mide de ancho y dónde cae cada pieza. */
+const LOGO = { ratio: 1.28, slash: [0.05, 0.39], bar: 0.68, ring: { x: 1.12, y: 0.21 } };
+
+/** Las piezas se ajustan a la rejilla para que cada fila lleve los mismos caracteres. */
+function logoCells({ x, y, height, cell, stroke, ring: [inner, outer] }) {
+  const rows = Math.round(height / cell.height);
+  const cols = Math.round((height * LOGO.ratio) / cell.width);
+  const col = (at) => Math.round((at * height) / cell.width - stroke / 2);
+  const cells = range(rows, (row) => {
+    const slash = LOGO.slash[0] + ((LOGO.slash[1] - LOGO.slash[0]) * row) / (rows - 1);
+    return range(stroke, (i) => [{ glyph: "\\", row, col: col(slash) + i }, { glyph: "|", row, col: col(LOGO.bar) + i }]);
+  }).flat(2);
+
+  const middle = { col: Math.round((LOGO.ring.x * height) / cell.width) - 0.5, row: Math.round((LOGO.ring.y * height) / cell.height * 2) / 2 };
+  for (let row = 0; row < rows; row++) {
+    for (let at = 0; at <= cols + 2; at++) {
+      const far = Math.hypot((at - middle.col) * cell.width, (row - middle.row) * cell.height) / height;
+      if (far > inner && far < outer) cells.push({ glyph: "°", row, col: at });
+    }
+  }
+  return cells.map(({ glyph, row, col: at }) => ({
+    glyph, px: x + (at - (cols - 1) / 2) * cell.width, py: y + (row - (rows - 1) / 2) * cell.height,
+  }));
+}
+
+/** Cada carácter del logo cede un instante su sitio a uno cualquiera; algunos salen disparados. */
+function logoParts({ logo, loose, spark, waveAt, random }) {
+  const cells = logoCells(logo);
+  const kept = [];
+  const swapped = [];
+  const sparks = [];
+  for (const { glyph, px, py } of cells) {
+    const band = waveAt(px, py, random);
+    const turn = Math.floor(random() * TURNS);
+    kept.push({ band, className: `p p${turn}`, fill: SIGNAL, glyph, px, py });
+    swapped.push({ band, className: "x", fill: "#aaa", glyph: pick(random, NOISE), px, py });
+    if (random() < 0.45) {
+      const angle = spark.angle + (random() - 0.5) * 1.5;
+      const reach = spark.reach[0] + random() * (spark.reach[1] - spark.reach[0]);
+      const to = `--x:${Math.round(Math.cos(angle) * reach)}px;--y:${Math.round(Math.sin(angle) * reach)}px`;
+      sparks.push(`<text class="f w${band}" style="${to}" x="${round(px - loose * ADVANCE / 2)}" y="${round(py + loose * MIDDLE)}">${escape(pick(random, NOISE))}</text>`);
+    }
+  }
+  return { kept, swapped, sparks: `<g class="o" fill="${SIGNAL}">${sparks.join("")}</g>` };
+}
+
+/** Ruido que vaga alrededor del logo sin pisarlo, y más denso cerca de la pintura. */
+function ambient({ width, height, logo, frame, dissolve, loose, count, random }) {
+  const accept = spacer(loose * 1.7);
+  const placed = LAYERS.map(() => []);
+  for (let tries = 0, total = 0; total < count && tries < count * 60; tries++) {
+    const [px, py] = [random() * width, random() * height];
+    if (nearLogo(logo, loose, { px, py })) continue;
+    if (dissolve.left ? px > frame.x : py > frame.y) continue;
+    if (!accept({ px, py })) continue;
+    pick(random, placed).push({ px, py });
+    total++;
+  }
+  return placed.map((points, layer) => {
+    const [from, to] = LAYERS[layer].alpha;
+    const texts = points.map(({ px, py }) =>
+      `<text opacity="${(from + random() * (to - from)).toFixed(2)}" x="${round(px)}" y="${round(py)}">${escape(pick(random, NOISE))}</text>`);
+    return `<g class="o l${layer}" fill="${SIGNAL}">${texts.join("")}</g>`;
   }).join("\n");
 }
 
-/** Curva suave y cerrada que pasa por los puntos (Catmull-Rom a Bézier). */
-function closedCurve(points) {
-  const at = (i) => points[(i + points.length) % points.length];
-  const pair = ([x, y]) => `${round(x)} ${round(y)}`;
-  const between = (a, b, c) => [a[0] + (c[0] - b[0]) / 6, a[1] + (c[1] - b[1]) / 6];
-  return `M${pair(points[0])}${points.map((p, i) => `C${pair(between(p, at(i - 1), at(i + 1)))} ${pair(between(at(i + 1), at(i + 2), p))} ${pair(at(i + 1))}`).join("")}Z`;
+/** Ruido inicial: caracteres por toda la portada que ceden su sitio a la escena. */
+function firstNoise({ width, height, loose, count, random }) {
+  return range(count, () => ({
+    className: `n n${Math.floor(random() * TURNS)} o`, fill: SIGNAL, glyph: pick(random, NOISE), px: random() * width, py: random() * height,
+  })).filter(spacer(loose * 0.95));
 }
 
-/** Ruido inicial: caracteres sueltos por toda la portada que ceden su sitio a la escena. */
-function noiseItems({ width, height, count, looseGlyph, random }) {
-  return Array.from({ length: count }, () => ({
-    className: `n${Math.floor(random() * BUCKETS)} loose`, fill: SIGNAL, glyph: pick(random, NOISE), px: random() * width, py: random() * height,
-  })).filter(spacer(looseGlyph * 1.15));
+const groupBy = (items, key) => items.reduce((groups, item) => groups.set(key(item), [...(groups.get(key(item)) ?? []), item]), new Map());
+
+/** Un grupo por animación y, dentro, un texto por color: se animan cientos de nodos, no miles. */
+function glyphRuns(items, size, loose) {
+  return [...groupBy(items, (item) => item.className)].map(([className, group]) => {
+    const body = className.endsWith(" o") ? loose : size;
+    const runs = [...groupBy(group, (item) => item.fill)].map(([fill, run]) =>
+      `<text fill="${fill}" x="${run.map(({ px }) => round(px - (body * ADVANCE) / 2)).join(" ")}" y="${run.map(({ py }) => round(py + body * MIDDLE)).join(" ")}">${escape(run.map(({ glyph }) => glyph).join(""))}</text>`);
+    return `<g class="${className}">${runs.join("")}</g>`;
+  }).join("\n");
 }
 
-/** Un grupo por animación y, dentro, un texto por color: se animan decenas de nodos, no miles. */
-function glyphRuns(items) {
-  const batches = new Map();
-  for (const { className, fill, glyph, px, py } of items) {
-    if (!batches.has(className)) batches.set(className, new Map());
-    const runs = batches.get(className);
-    if (!runs.has(fill)) runs.set(fill, { x: [], y: [], text: "" });
-    const run = runs.get(fill);
-    run.x.push(round(px));
-    run.y.push(round(py));
-    run.text += glyph;
-  }
-  const text = ([fill, { x, y, text }]) => `<text fill="${fill}" x="${x.join(" ")}" y="${y.join(" ")}">${escape(text)}</text>`;
-  return [...batches].map(([className, runs]) => `<g class="${className}">${[...runs].map(text).join("\n")}</g>`).join("\n");
+/** Lo que la ola deshace va por franjas: cada una se apaga y vuelve cuando le toca. */
+const inBands = (items, size, loose) =>
+  [...groupBy(items, (item) => item.band)].map(([band, group]) => `<g class="v w${band}">${glyphRuns(group, size, loose)}</g>`).join("\n");
+
+const inFlashes = (items, size, loose) =>
+  [...groupBy(items, (item) => item.band)].map(([band, group]) => `<g class="k w${band}">${glyphRuns(group, size, loose)}</g>`).join("\n");
+
+function styles({ cell, loose }) {
+  const percent = (seconds) => `${round((seconds / WAVE.every) * 100)}%`;
+  return `text{font-size:${cell.glyph}px;font-weight:700;font-variant-ligatures:none}
+.o text{font-size:${loose}px}
+.n,.k,.f{opacity:0}
+.caption{font-weight:500}
+@media (prefers-reduced-motion:no-preference){
+.p{animation:arrive .9s cubic-bezier(.22,1,.36,1) both}
+.n{animation:noise 1.7s both}
+${range(TURNS, (i) => {
+    const angle = i * 2.4;
+    return `.p${i}{--x:${Math.round(Math.cos(angle) * 26)}px;--y:${Math.round(Math.sin(angle) * 18)}px;animation-delay:${(0.9 + i * 0.11).toFixed(2)}s}.n${i}{animation-delay:${(i * 0.05).toFixed(2)}s}`;
+  }).join("\n")}
+.caption{animation:show 1s 2.8s both}
+${LAYERS.map(({ drift: [x, y], seconds }, i) => `.l${i}{animation:show 1.5s ${1 + i * 0.4}s both,d${i} ${seconds}s ease-in-out infinite alternate}
+@keyframes d${i}{from{transform:translate(${-x / 2}px,${-y / 2}px)}to{transform:translate(${x / 2}px,${y / 2}px)}}`).join("\n")}
+${range(TURNS, (i) => range(TWINKLES, (j) => `.p${i}.t${j}{animation:arrive .9s ${(0.9 + i * 0.11).toFixed(2)}s cubic-bezier(.22,1,.36,1) both,twinkle ${4 + j * 0.7}s ${4 + j * 0.9}s ease-in-out infinite}`).join("")).join("\n")}
+.v{animation:part ${WAVE.every}s linear infinite}
+.k{animation:flash ${WAVE.every}s linear infinite}
+.f{animation:fly ${WAVE.every}s infinite}
+${range(WAVE.bands, (i) => `.w${i}{animation-delay:${(WAVE.first + (i * WAVE.travel) / WAVE.bands).toFixed(2)}s}`).join("")}
+@keyframes arrive{from{opacity:0;transform:translate(var(--x),var(--y))}}
+@keyframes show{from{opacity:0}}
+@keyframes noise{0%{opacity:0}15%,55%{opacity:.85}100%{opacity:0}}
+@keyframes twinkle{50%{opacity:.45}}
+@keyframes part{0%{opacity:1}${percent(0.25)},${percent(0.7)}{opacity:.12}${percent(1.5)},to{opacity:1}}
+@keyframes flash{0%{opacity:0}${percent(0.25)},${percent(0.7)}{opacity:1}${percent(1.3)},to{opacity:0}}
+@keyframes fly{0%{transform:none;opacity:0;animation-timing-function:linear}${percent(0.15)}{transform:none;opacity:.95;animation-timing-function:cubic-bezier(.12,.7,.3,1)}${percent(4)},to{transform:translate(var(--x),var(--y));opacity:0}}
+}`;
 }
 
-function styles({ glyph, looseGlyph, logo }) {
-  const each = (count, rule) => Array.from({ length: count }, (_, i) => rule(i)).join("");
-  const delay = (i) => (0.7 + i * 0.17).toFixed(2);
-  return `text{font-size:${glyph}px;font-weight:700;text-anchor:middle;dominant-baseline:central}
-.loose text{font-size:${looseGlyph}px}
-.logo{font-size:${logo.size}px;font-weight:500;font-variant-ligatures:none;animation:arrive 1.2s .5s both}
-.cloud{animation:arrive 1.5s var(--w) both}
-.cloud text{offset-path:var(--path);offset-rotate:0deg;animation:drift var(--s) linear infinite}
-[class^=p]{animation:arrive .7s both}
-[class^=n]{opacity:0;animation:noise 2.4s both}
-${each(BUCKETS, (i) => `.p${i}{animation-delay:${delay(i)}s}.n${i}{animation-delay:${(i * 0.06).toFixed(2)}s}`)}
-[class*=" t"]{animation:arrive .7s both,twinkle 5s ease-in-out infinite}
-${each(BUCKETS, (i) => each(TWINKLES, (j) => `.p${i}.t${j}{animation-delay:${delay(i)}s,${4 + j}s}`))}
-@keyframes arrive{from{opacity:0}}
-@keyframes noise{0%{opacity:0}10%,50%{opacity:.8}100%{opacity:0}}
-@keyframes twinkle{50%{opacity:.5}}
-@keyframes drift{from{offset-distance:0%}to{offset-distance:100%}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}`;
-}
-
-/** Medidas en píxeles de la portada; `logo.reach` es el espacio que respetan las nubes. */
-export function buildBanner({ painting, width, height, cell, looseGlyph, dissolve, logo, clouds: count, noise }) {
+/**
+ * Medidas en píxeles de la portada. Cada versión se dibuja al tamaño con el que GitHub la
+ * enseña: así el cuerpo de letra que se elige es el que se lee.
+ */
+export function buildBanner({ painting, width, height, frame, cell, loose, dissolve, logo, spark, wave, captionSize, ambient: count, noise }) {
   const random = seeded(1889);
+  const text = CAPTION.title + CAPTION.rest;
+  const captionWidth = text.length * captionSize * ADVANCE;
+  const caption = {
+    x: width - captionWidth - captionSize, y: height - captionSize * 1.1,
+    covers: (px, py) => px > width - captionWidth - captionSize * 2 && py > height - captionSize * 2.4,
+  };
+  // La ola avanza en la dirección `wave`, con el frente algo roto.
+  const reach = width * wave[0] + height * wave[1];
+  const waveAt = (px, py, rand) =>
+    Math.min(WAVE.bands - 1, Math.floor(clamp((px * wave[0] + py * wave[1]) / reach + (rand() - 0.5) * 0.05) * WAVE.bands));
+
+  const scene = paintingItems(painting, { frame, cell, loose, dissolve, logo, caption, waveAt, random });
+  const { kept, swapped, sparks } = logoParts({ logo, loose, spark, waveAt, random });
+  // Lo que se ve de la pintura mientras la ola la cruza: unos pocos caracteres con su color.
+  const crumbs = scene.filter(({ className }) => !className.endsWith(" o")).filter(() => random() < 0.3)
+    .map((item) => ({ ...item, className: "x o", glyph: pick(random, NOISE) })).filter(spacer(loose * 1.05));
+
   const body = [
-    glyphRuns(paintingItems(painting, { width, height, cell, looseGlyph, dissolve, logo, random })),
-    clouds({ logo, looseGlyph, count, random }),
-    glyphRuns(noiseItems({ width, height, count: noise, looseGlyph, random })),
-    `<text class="logo" fill="${SIGNAL}" x="${logo.x}" y="${logo.y}">${LOGO}</text>`,
+    ambient({ width, height, logo, frame, dissolve, loose, count, random }),
+    inBands([...scene, ...kept.map((item) => ({ ...item, className: `${item.className} g` }))], cell.glyph, loose),
+    inFlashes([...crumbs, ...swapped.map((item) => ({ ...item, className: "x g" }))], cell.glyph, loose),
+    sparks,
+    glyphRuns(firstNoise({ width, height, loose, count: noise, random }), cell.glyph, loose),
+    `<text class="caption" fill="#9a9a9a" style="font-size:${captionSize}px" x="${round(caption.x)}" y="${round(caption.y)}"><tspan fill="${SIGNAL}" font-weight="700">${CAPTION.title}</tspan>${CAPTION.rest}</text>`,
   ].join("\n");
-  return document({ width, height, description: DESCRIPTION, styles: styles({ glyph: cell.glyph, looseGlyph, logo }), body });
+  return document({ width, height, description: DESCRIPTION, styles: styles({ cell, loose }), body });
 }
